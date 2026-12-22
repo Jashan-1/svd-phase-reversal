@@ -22,7 +22,8 @@ The method is forward-only except Fisher estimation, which needs backward passes
 | Module | State |
 |---|---|
 | `src/metrics.py` | Geometry metrics done, unit-tested on CPU; functional metrics (perplexity, KL) not started |
-| `src/svd_ops.py`, `src/corpus.py`, `src/audit_runner.py`, `src/analysis.py`, `configs/` | Not started |
+| `src/svd_ops.py` | GPT-2 and Pythia Q/K/V/O split and re-fuse, naive / whitened / Fisher-weighted SVD, subspace and norm controls, calibration collectors; CPU-tested on tiny random models |
+| `src/corpus.py`, `src/audit_runner.py`, `src/analysis.py`, `configs/` | Not started |
 
 No results yet.
 
@@ -30,7 +31,7 @@ No results yet.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install torch pytest
+.venv/bin/pip install torch transformers pytest
 .venv/bin/python -m pytest -q tests
 ```
 

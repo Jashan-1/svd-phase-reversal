@@ -165,22 +165,29 @@ def operator_norms_vo_qk(
     if W_q is not None and W_k is not None:
         if n_heads is None:
             raise ValueError("n_heads is required for per-head beta_qk")
-        n_kv = n_kv_heads or n_heads
-        wq = W_q.detach().to(dtype=torch.float32)
-        wk = W_k.detach().to(dtype=torch.float32)
-        d_h = wq.shape[0] // n_heads
-        if wq.shape[0] != n_heads * d_h or wk.shape[0] != n_kv * d_h or n_heads % n_kv:
-            raise ValueError(f"Head shapes inconsistent: W_q {tuple(wq.shape)}, W_k {tuple(wk.shape)}, "
-                             f"n_heads={n_heads}, n_kv_heads={n_kv}")
-        group = n_heads // n_kv
-        norms = torch.stack([
-            torch.linalg.matrix_norm(
-                wq[h * d_h:(h + 1) * d_h].T @ wk[(h // group) * d_h:(h // group + 1) * d_h], ord=2)
-            for h in range(n_heads)
-        ]) / math.sqrt(d_h)
+        norms = qk_head_norms(W_q, W_k, n_heads, n_kv_heads)
         out["beta_qk_max"] = float(norms.max().item())
         out["beta_qk_mean"] = float(norms.mean().item())
     return out
+
+
+def qk_head_norms(
+    W_q: torch.Tensor, W_k: torch.Tensor, n_heads: int, n_kv_heads: Optional[int] = None
+) -> torch.Tensor:
+    """Per-head ||W_Q^h^T W_K^{g(h)}||_2 / sqrt(d_h), shape (n_heads,), y = W x layout, GQA-aware."""
+    n_kv = n_kv_heads or n_heads
+    wq = W_q.detach().to(dtype=torch.float32)
+    wk = W_k.detach().to(dtype=torch.float32)
+    d_h = wq.shape[0] // n_heads
+    if wq.shape[0] != n_heads * d_h or wk.shape[0] != n_kv * d_h or n_heads % n_kv:
+        raise ValueError(f"Head shapes inconsistent: W_q {tuple(wq.shape)}, W_k {tuple(wk.shape)}, "
+                         f"n_heads={n_heads}, n_kv_heads={n_kv}")
+    group = n_heads // n_kv
+    return torch.stack([
+        torch.linalg.matrix_norm(
+            wq[h * d_h:(h + 1) * d_h].T @ wk[(h // group) * d_h:(h // group + 1) * d_h], ord=2)
+        for h in range(n_heads)
+    ]) / math.sqrt(d_h)
 
 
 def interventional_shares(
