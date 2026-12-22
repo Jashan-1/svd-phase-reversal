@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Run outputs (commit compact summaries/figures explicitly with git add -f)
+outputs/

@@ -1,0 +1,8 @@
+# AI use log
+
+Source for the paper's AI-use disclosure. One row per tool and use; add rows as work continues.
+
+| Date | Tool (version) | Used for |
+|---|---|---|
+| 2026-12-22 | Claude Code, model Claude Opus 5.5 (`claude-opus-5-5`) | Reading and summarizing arXiv:2609.06341; reviewing and fixing `src/metrics.py`; writing `tests/test_metrics.py`; drafting `README.md`; checking that related-work arXiv IDs exist and match their descriptions (metadata and abstracts only) |
+| 2026-12-22 | _Author to fill in_ | Starter draft of `src/metrics.py`, pasted in by the author |

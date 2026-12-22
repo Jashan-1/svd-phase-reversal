@@ -5,15 +5,17 @@ Explicitly pinned choices where arXiv:2609.06341 is unspecified:
 - collapse_rate / decay_rate (item 1): ratio erank(l) / erank(l-1) per layer, plus geometric mean.
   UNVERIFIED: the paper never defines its "collapse rate"; ours is not guaranteed to match its numbers.
 - threshold_rank eps (item 2): configurable float (default 0.05; sweep {0.01, 0.05, 0.1}).
-- beta_vo vs beta_qk (item 3): logged separately. beta_vo = ||W_V W_O||_2 over the whole layer
-  (paper's definition); beta_qk = per-head ||W_Q^h W_K^h^T||_2 / sqrt(d_h). APPROXIMATION: Dong et al.
-  bound with l1/l-inf style norms; spectral norm here is our choice, not theirs.
+- beta_vo vs beta_qk (item 3): logged separately. beta_vo = ||W_O W_V||_2 over the whole layer
+  (the paper's ||W_V W_O||_2, written for y = W x); beta_qk = per-head ||W_Q^h^T W_K^h||_2 / sqrt(d_h).
+  APPROXIMATION: Dong et al. bound with l1/l-inf style norms; spectral norm here is our choice, not theirs.
 - hidden-state prep (item 6): explicit center={True, False} flag; log hook point name.
 - attention entropy units (item 8): explicit normalize={False (nats), True (/ log #visible keys)}.
+- effective rank: erank (singular values, RankMe-style) and erank_cov (covariance eigenvalues) are
+  separate columns; never substitute one for the other.
 
-Weight layout convention: every weight argument is in x @ W layout, shape (d_in, d_out), as GPT-2's
-Conv1D stores it. nn.Linear stores (d_out, d_in): pass `linear.weight.T`. Square d x d matrices give
-no shape error if you get this wrong, so the runner must convert explicitly.
+Weight layout convention: y = W x, every weight argument has shape (d_out, d_in), as nn.Linear stores
+it. GPT-2's Conv1D stores (d_in, d_out): pass `conv1d.weight.T`. Square d x d matrices give no shape
+error if you get this wrong, so the runner must convert explicitly.
 """
 
 from __future__ import annotations
@@ -40,6 +42,17 @@ def erank(X: torch.Tensor, center: bool = False, eps: float = 1e-12) -> float:
     s = torch.linalg.svdvals(prep_hidden_states(X, center=center))
     p = s / s.sum().clamp_min(eps)
     return float(torch.exp(-torch.special.xlogy(p, p).sum()).item())
+
+
+def erank_cov(X: torch.Tensor, eps: float = 1e-12) -> float:
+    """
+    Covariance effective rank: exp(H(q)), q_i = lambda_i / sum(lambda), lambda = eigenvalues of the token
+    covariance. Always centred (covariance is defined that way); lambda_i ∝ sigma_i^2 of centred X, so
+    outlier directions weigh more than in erank.
+    """
+    s = torch.linalg.svdvals(prep_hidden_states(X, center=True))
+    q = s.pow(2) / s.pow(2).sum().clamp_min(eps)
+    return float(torch.exp(-torch.special.xlogy(q, q).sum()).item())
 
 
 def threshold_rank(
@@ -109,6 +122,7 @@ def compute_layer_metrics(
         "eps_rel": float(eps_rel),
         "hook_name": hook_name or "unspecified",
         "erank": erank(X, center=center),
+        "erank_cov": erank_cov(X),
         "threshold_rank": threshold_rank(X, eps_rel=eps_rel, center=center),
         "stable_rank": stable_rank(X, center=center),
         "mean_pairwise_cosine": mean_pairwise_cosine(X, center=center),
@@ -139,29 +153,29 @@ def operator_norms_vo_qk(
     n_kv_heads: Optional[int] = None,
 ) -> Dict[str, float]:
     """
-    All weights in x @ W layout (see module docstring).
-    W_v: (d, n_kv*d_h), W_o: (n_heads*d_h, d), W_q: (d, n_heads*d_h), W_k: (d, n_kv*d_h).
-    beta_vo = ||W_V W_O||_2 over the whole layer (needs n_kv == n_heads; GQA would need
-    W_V expanded per head first). beta_qk = per-head ||W_Q^h W_K^{g(h)T}||_2 / sqrt(d_h), with
+    All weights in y = W x layout (see module docstring).
+    W_v: (n_kv*d_h, d), W_o: (d, n_heads*d_h), W_q: (n_heads*d_h, d), W_k: (n_kv*d_h, d).
+    beta_vo = ||W_O W_V||_2 over the whole layer (needs n_kv == n_heads; GQA would need
+    W_V expanded per head first). beta_qk = per-head ||W_Q^h^T W_K^{g(h)}||_2 / sqrt(d_h), with
     GQA group g(h) = h // (n_heads / n_kv); reported as max and mean over heads.
     """
     wv = W_v.detach().to(dtype=torch.float32)
     wo = W_o.detach().to(dtype=torch.float32)
-    out = {"beta_vo": float(torch.linalg.matrix_norm(wv @ wo, ord=2).item())}
+    out = {"beta_vo": float(torch.linalg.matrix_norm(wo @ wv, ord=2).item())}
     if W_q is not None and W_k is not None:
         if n_heads is None:
             raise ValueError("n_heads is required for per-head beta_qk")
         n_kv = n_kv_heads or n_heads
         wq = W_q.detach().to(dtype=torch.float32)
         wk = W_k.detach().to(dtype=torch.float32)
-        d_h = wq.shape[1] // n_heads
-        if wq.shape[1] != n_heads * d_h or wk.shape[1] != n_kv * d_h or n_heads % n_kv:
+        d_h = wq.shape[0] // n_heads
+        if wq.shape[0] != n_heads * d_h or wk.shape[0] != n_kv * d_h or n_heads % n_kv:
             raise ValueError(f"Head shapes inconsistent: W_q {tuple(wq.shape)}, W_k {tuple(wk.shape)}, "
                              f"n_heads={n_heads}, n_kv_heads={n_kv}")
         group = n_heads // n_kv
         norms = torch.stack([
             torch.linalg.matrix_norm(
-                wq[:, h * d_h:(h + 1) * d_h] @ wk[:, (h // group) * d_h:(h // group + 1) * d_h].T, ord=2)
+                wq[h * d_h:(h + 1) * d_h].T @ wk[(h // group) * d_h:(h // group + 1) * d_h], ord=2)
             for h in range(n_heads)
         ]) / math.sqrt(d_h)
         out["beta_qk_max"] = float(norms.max().item())
@@ -169,7 +183,7 @@ def operator_norms_vo_qk(
     return out
 
 
-def causal_shares(
+def interventional_shares(
     metric_a_base: float,
     metric_b_svd: float,
     metric_c_norm: float,
