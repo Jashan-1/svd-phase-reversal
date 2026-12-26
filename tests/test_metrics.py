@@ -90,3 +90,15 @@ def test_assert_distinct_models():
         m.assert_distinct_models(a, a)
     with pytest.raises(ValueError):  # zip(strict=True) on mismatched parameter lists
         m.assert_distinct_models(a, torch.nn.Linear(4, 4, bias=False))
+
+
+def test_token_nll_and_kl():
+    g = torch.Generator().manual_seed(0)
+    logits, ids = torch.randn(6, 11, generator=g), torch.randint(0, 11, (6,), generator=g)
+    want = torch.nn.functional.cross_entropy(logits[:-1], ids[1:]).item()
+    assert m.token_nll(logits, ids) == pytest.approx(want, rel=1e-6)
+    assert m.kl_from_reference(logits, logits) == pytest.approx(0.0, abs=1e-6)
+    other = torch.randn(6, 11, generator=g)
+    want_kl = torch.nn.functional.kl_div(torch.log_softmax(other, -1), torch.log_softmax(logits, -1),
+                                         log_target=True, reduction="batchmean").item()
+    assert m.kl_from_reference(other, logits) == pytest.approx(want_kl, rel=1e-5)  # KL(ref || model)

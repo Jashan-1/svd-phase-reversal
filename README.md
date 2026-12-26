@@ -21,10 +21,11 @@ The method is forward-only except Fisher estimation, which needs backward passes
 
 | Module | State |
 |---|---|
-| `src/metrics.py` | Geometry metrics done, unit-tested on CPU; functional metrics (perplexity, KL) not started |
+| `src/metrics.py` | Geometry metrics and per-document NLL / KL(ref ‖ model), unit-tested on CPU; zero-shot tasks not started |
 | `src/svd_ops.py` | GPT-2 and Pythia Q/K/V/O split and re-fuse, naive / whitened / Fisher-weighted SVD, subspace and norm controls, calibration collectors; CPU-tested on tiny random models |
 | `src/corpus.py` | Pinned C4 calibration and WikiText-103 test loaders, fixed-length token windows, overlap check, manifests; multi-domain evaluation set not chosen yet |
-| `src/audit_runner.py`, `src/analysis.py`, `configs/` | Not started |
+| `src/audit_runner.py` | Resumable sweep, one append-only JSONL row per configuration with per-document function and geometry (three token masks), attention entropy and weight norms; resume and controls tested on a tiny model |
+| `src/analysis.py`, `configs/` | Not started |
 
 No results yet.
 

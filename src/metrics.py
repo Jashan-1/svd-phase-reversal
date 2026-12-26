@@ -129,6 +129,20 @@ def compute_layer_metrics(
     }
 
 
+def token_nll(logits: torch.Tensor, ids: torch.Tensor) -> float:
+    """Mean next-token NLL (nats) of one sequence: logits (T, V) predict ids[1:] (T,).
+    Perplexity = exp(token-weighted mean NLL); aggregate across documents in analysis, not here."""
+    logp = torch.log_softmax(logits[:-1].to(torch.float32), dim=-1)
+    return float(-logp.gather(-1, ids[1:, None]).mean().item())
+
+
+def kl_from_reference(logits: torch.Tensor, ref_logits: torch.Tensor) -> float:
+    """Mean over positions of KL(P_ref || P_model) in nats; both (T, V) from the same input."""
+    logp = torch.log_softmax(logits.to(torch.float32), dim=-1)
+    logq = torch.log_softmax(ref_logits.to(torch.float32), dim=-1)
+    return float((logq.exp() * (logq - logp)).sum(-1).mean().item())
+
+
 def layer_collapse_rates(eranks: List[float], eps: float = 1e-12) -> List[float]:
     """
     Per-transition ratio erank(l) / erank(l-1).

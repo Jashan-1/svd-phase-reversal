@@ -245,8 +245,10 @@ def _as_out_in_grad(mod: torch.nn.Module, layout: str) -> torch.Tensor:
 
 def compress_attention_(model, alpha: float, method: str = "naive",
                         stats: Optional[List[Dict[str, torch.Tensor]]] = None,
-                        eps_rel: float = 1e-6) -> List[Dict[str, float]]:
-    """In place: compress W_q, W_k, W_v, W_o of every block to rank k = rank_for_alpha(shape, alpha).
+                        eps_rel: float = 1e-6, layers: Optional[Iterable[int]] = None
+                        ) -> List[Dict[str, float]]:
+    """In place: compress W_q, W_k, W_v, W_o of each block in `layers` (default: all) to rank
+    k = rank_for_alpha(shape, alpha).
     method: 'naive' (stats unused), 'whitened' (stats from collect_input_second_moments) or
     'fisher' (stats from collect_fisher_importance). Biases are untouched.
     Returns one log row per (layer, matrix) with k and, for whitened, the absolute eps used."""
@@ -256,7 +258,7 @@ def compress_attention_(model, alpha: float, method: str = "naive",
         raise ValueError(f"method={method!r} needs calibration stats")
     blocks, _ = _blocks(model)
     log = []
-    for i in range(len(blocks)):
+    for i in (range(len(blocks)) if layers is None else layers):
         ws = get_qkvo(model, i)
         for name in "qkvo":
             W = ws[name]
